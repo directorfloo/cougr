@@ -46,6 +46,11 @@
   are consumed once per verification key and public-input vector using a
   persistent contract-storage nullifier; circuits must expose the entity ID as
   a public input. Update callers and circuits before upgrading.
+- **Breaking for Beta accounts users.** `SessionKey` now stores an authorized
+  `delegate: Address`, and session creation requires a delegate. The contract
+  type's XDR shape changed, so sessions stored by earlier versions cannot be
+  decoded and must be re-created. Session intents now require the delegate's
+  Soroban authorization over the account, key id, nonce, and action hash.
 - **Breaking for Beta accounts users.** The `SignedIntent` action hash now binds
   the account and target contract and encodes symbols by content. Recompute and
   re-sign outstanding intents using the new [byte layout](docs/ACCOUNT_KERNEL.md#signed-intent-schema).
