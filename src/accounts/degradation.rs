@@ -13,6 +13,7 @@ use super::types::{AccountCapabilities, GameAction, SessionKey};
 ///
 /// Use [`SessionManager::fallback_execute`](crate::session::SessionManager::fallback_execute)
 /// to authorize a session intent and fall back only for documented session errors.
+#[deprecated(note = "the session argument is ignored; use SessionManager::fallback_execute")]
 pub fn authorize_with_fallback<A: CougrAccount>(
     env: &Env,
     account: &A,

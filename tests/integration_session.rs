@@ -268,6 +268,69 @@ fn session_manager_execute_action_consumes_budget() {
 }
 
 #[test]
+fn session_manager_execute_action_requires_delegate_auth() {
+    let env = Env::default();
+    let contract_id = env.register(SessionArena, ());
+    let owner = Address::generate(&env);
+    let delegate = Address::generate(&env);
+    let other = Address::generate(&env);
+    let client = SessionArenaClient::new(&env, &contract_id);
+    let key_id = BytesN::from_array(&env, &[0x30; 32]);
+    let intent_expires_at = 1_000;
+
+    let (nonce, action_hash) = env.as_contract(&contract_id, || {
+        let session = cougr_core::accounts::SessionKey {
+            key_id: key_id.clone(),
+            delegate,
+            scope: cougr_core::accounts::SessionScope {
+                allowed_actions: soroban_sdk::vec![&env, symbol_short!("tap")],
+                max_operations: 3,
+                expires_at: 10_000,
+            },
+            created_at: 0,
+            operations_used: 0,
+            next_nonce: 0,
+        };
+        SessionStorage::store(&env, &owner, &session);
+        let intent = SignedIntent::session(
+            &env,
+            owner.clone(),
+            &key_id,
+            make_action(&env, "tap"),
+            session.next_nonce,
+            intent_expires_at,
+        );
+        (session.next_nonce, intent.action_hash)
+    });
+    let auth_invoke = MockAuthInvoke {
+        contract: &contract_id,
+        fn_name: "run_session_manager_action",
+        args: (&owner, &key_id, nonce, &action_hash).into_val(&env),
+        sub_invokes: &[],
+    };
+
+    for unauthorized in [&other, &owner] {
+        env.mock_auths(&[MockAuth {
+            address: unauthorized,
+            invoke: &auth_invoke,
+        }]);
+        assert!(client
+            .try_run_session_manager_action(
+                &owner,
+                &key_id,
+                &symbol_short!("tap"),
+                &intent_expires_at,
+            )
+            .is_err());
+        let unchanged = env.as_contract(&contract_id, || {
+            SessionStorage::load(&env, &owner, &key_id).unwrap()
+        });
+        assert_eq!(unchanged.operations_used, 0);
+        assert_eq!(unchanged.next_nonce, 0);
+    }
+}
+
+#[test]
 fn session_manager_renew_extends_expiry() {
     let env = Env::default();
     env.mock_all_auths();
@@ -799,6 +862,7 @@ fn fallback_execute_does_not_fall_back_after_delegate_auth_failure() {
     let env = Env::default();
     let contract_id = env.register(SessionArena, ());
     let owner = Address::generate(&env);
+    let other = Address::generate(&env);
     let delegate = Address::generate(&env);
     let client = SessionArenaClient::new(&env, &contract_id);
     let key_id = BytesN::from_array(&env, &[0x41; 32]);
@@ -821,23 +885,26 @@ fn fallback_execute_does_not_fall_back_after_delegate_auth_failure() {
         );
     });
 
-    env.mock_auths(&[MockAuth {
-        address: &owner,
-        invoke: &MockAuthInvoke {
-            contract: &contract_id,
-            fn_name: "run_fallback",
-            args: (&owner, &key_id, &Symbol::new(&env, "tap")).into_val(&env),
-            sub_invokes: &[],
-        },
-    }]);
-    assert!(client
-        .try_run_fallback(&owner, &key_id, &Symbol::new(&env, "tap"))
-        .is_err());
-    let unchanged = env.as_contract(&contract_id, || {
-        SessionStorage::load(&env, &owner, &key_id).unwrap()
-    });
-    assert_eq!(unchanged.operations_used, 0);
-    assert_eq!(unchanged.next_nonce, 0);
+    let auth_invoke = MockAuthInvoke {
+        contract: &contract_id,
+        fn_name: "run_fallback",
+        args: (&owner, &key_id, &Symbol::new(&env, "tap")).into_val(&env),
+        sub_invokes: &[],
+    };
+    for unauthorized in [&other, &owner] {
+        env.mock_auths(&[MockAuth {
+            address: unauthorized,
+            invoke: &auth_invoke,
+        }]);
+        assert!(client
+            .try_run_fallback(&owner, &key_id, &Symbol::new(&env, "tap"))
+            .is_err());
+        let unchanged = env.as_contract(&contract_id, || {
+            SessionStorage::load(&env, &owner, &key_id).unwrap()
+        });
+        assert_eq!(unchanged.operations_used, 0);
+        assert_eq!(unchanged.next_nonce, 0);
+    }
 }
 
 // ---------------------------------------------------------------------------
